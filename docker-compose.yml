@@ -1,9 +1,32 @@
 services:
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-clubtracker}"
+      POSTGRES_USER: "${POSTGRES_USER:-clubtracker}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-clubtracker_dev_password}"
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   backend:
     build: ./backend
     restart: unless-stopped
     environment:
-      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-*}
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-*}"
+      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-clubtracker}:${POSTGRES_PASSWORD:-clubtracker_dev_password}@db:5432/${POSTGRES_DB:-clubtracker}"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY:-change-me-in-production}"
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health')"]
       interval: 30s
@@ -14,8 +37,9 @@ services:
     build: ./frontend
     restart: unless-stopped
     ports:
-      # Bound to localhost: on the server Caddy is the only public entry
-      # point, so the app cannot be reached on the raw IP bypassing HTTPS.
       - "127.0.0.1:${APP_PORT:-8080}:80"
     depends_on:
       - backend
+
+volumes:
+  postgres_data:
